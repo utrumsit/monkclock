@@ -47,7 +47,19 @@ DEFAULT_LAT = "37.7749"
 DEFAULT_LON = "-122.4194"
 
 # Cache for sun times — expensive to compute, only changes once per day
-_sun_cache = {"date": None, "sunrise": None, "sunset": None}
+_sun_cache = {"key": None, "sunrise": None, "sunset": None}
+
+
+def _location_timezone(lat, lon):
+    """Timezone of a latitude/longitude, or UTC if it cannot be resolved."""
+    try:
+        import zoneinfo
+        tz_name = tf.timezone_at(lat=float(lat), lng=float(lon))
+        if tz_name:
+            return zoneinfo.ZoneInfo(tz_name)
+    except Exception:
+        pass
+    return datetime.timezone.utc
 
 
 def load_config():
@@ -88,45 +100,44 @@ def get_sun_times(lat, lon, date=None):
     Returns local datetimes based on the location's timezone.
     """
     if date is None:
-        date = datetime.datetime.now()
-    today = date.date()
+        date = datetime.datetime.now().astimezone()
+    elif date.tzinfo is None:
+        # datetime.now() is naive system-local time
+        date = date.replace(tzinfo=datetime.datetime.now().astimezone().tzinfo)
 
-    # Check cache first
-    if _sun_cache["date"] == today and _sun_cache["sunrise"] is not None:
+    target_tz = _location_timezone(lat, lon)
+    local_now = date.astimezone(target_tz)
+    today = local_now.date()
+    cache_key = (today.isoformat(), str(lat), str(lon))
+
+    if _sun_cache["key"] == cache_key and _sun_cache["sunrise"] is not None:
         return _sun_cache["sunrise"], _sun_cache["sunset"]
 
     obs = ephem.Observer()
     obs.lat = lat
     obs.lon = lon
     obs.horizon = '0'
-    
-    # Get timezone for this location
-    try:
-        import zoneinfo
-        tz_name = tf.timezone_at(lat=float(lat), lng=float(lon))
-        if tz_name:
-            target_tz = zoneinfo.ZoneInfo(tz_name)
-        else:
-            target_tz = datetime.timezone.utc
-    except:
-        target_tz = datetime.timezone.utc
-    
-    # Search from noon yesterday to find today's sunrise
-    obs.date = (date.replace(hour=12) - datetime.timedelta(days=1)).strftime("%Y/%m/%d 12:00:00")
-    
-    # Find sunrise
+
+    # ephem takes UTC. Start at local noon yesterday so next_rising is
+    # sunrise on this location's calendar day (not yesterday's, which is
+    # what you get if a west-of-UTC clock time is handed to ephem as UTC).
+    start_local = datetime.datetime.combine(
+        today - datetime.timedelta(days=1),
+        datetime.time(12, 0),
+        tzinfo=target_tz,
+    )
+    obs.date = start_local.astimezone(datetime.timezone.utc).strftime("%Y/%m/%d %H:%M:%S")
+
     sr_raw = obs.next_rising(ephem.Sun(), start=obs.date)
     sr_utc = sr_raw.datetime().replace(tzinfo=datetime.timezone.utc)
     sunrise_local = sr_utc.astimezone(target_tz)
-    
-    # Find sunset after sunrise
+
     obs.date = sr_raw
     ss_raw = obs.next_setting(ephem.Sun(), start=obs.date)
     ss_utc = ss_raw.datetime().replace(tzinfo=datetime.timezone.utc)
     sunset_local = ss_utc.astimezone(target_tz)
-    
-    # Cache the result
-    _sun_cache["date"] = today
+
+    _sun_cache["key"] = cache_key
     _sun_cache["sunrise"] = sunrise_local
     _sun_cache["sunset"] = sunset_local
 

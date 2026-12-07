@@ -4,6 +4,10 @@
 
 A digital clock that follows the sun instead of your phone's clock. Daylight and nighttime are each divided into 12 hours—but those hours change length with the seasons. In summer, each daylight hour is longer. In winter, each daylight hour is shorter.
 
+![Monk Clock window: the 2nd hour of the day in San Francisco](docs/monkclock-gui.png)
+
+*Window mode, San Francisco, a December morning. Sunrise was 7:11 AM, so the 2nd daylight hour is under way. Each of today's 12 daylight hours is about 48 minutes.*
+
 ---
 
 ## Two Ways to Run Monk Clock
@@ -22,7 +26,7 @@ Shows colorful time information in your command prompt. Can also display a live-
 
 ```bash
 python monkclock.py                # Quick check
-python monkclock.py --live         # Updates every second
+python monkclock.py --live         # Updates once a minute
 python monkclock.py --live --clock # Live sundial!
 ```
 
@@ -42,11 +46,8 @@ python3 -m venv venv
 # Activate it
 source venv/bin/activate
 
-# Install pip (if needed)
-python -m ensurepip
-
 # Install everything Monk Clock needs
-pip install ephem rich timezonefinder pillow art
+pip install -r requirements.txt
 ```
 
 ### 2. Tell Monk Clock Where You Are
@@ -62,10 +63,14 @@ Your location is saved and remembered—you only need to do this once.
 ### 3. Install the Command-Line Launcher (Optional)
 
 ```bash
-# This lets you run 'monkclock' from anywhere
-cp monkclock_launcher.sh ~/.local/bin/monkclock
-chmod +x ~/.local/bin/monkclock
+# This lets you run 'monkclock' from anywhere.
+# It is a link, not a copy: the launcher uses the venv in this folder.
+mkdir -p ~/.local/bin
+chmod +x monkclock_launcher.sh
+ln -sfn "$(pwd)/monkclock_launcher.sh" ~/.local/bin/monkclock
 ```
+
+`~/.local/bin` needs to be on your `PATH`. If `monkclock` is not found, open a new terminal or add that directory to `PATH`.
 
 ---
 
@@ -205,14 +210,14 @@ You should see `(venv)` at the start of your terminal prompt.
 
 ### Window doesn't open
 
-The GUI requires GTK4. On Linux, this is usually pre-installed. If not:
+The GUI requires GTK 4 and Python's GObject bindings. On Linux these are often already installed. The shared library alone is not enough — Python has to be able to see the GTK 4 typelib (`import gi`, then `Gtk` 4.0).
 
 ```bash
 # Ubuntu/Debian
-sudo apt install libgtk-4-1
+sudo apt install python3-gi gir1.2-gtk-4.0
 
 # Fedora
-sudo dnf install gtk4
+sudo dnf install python3-gobject gtk4
 ```
 
 On macOS, you may need to install GTK4 via Homebrew:
@@ -237,9 +242,13 @@ pip install --upgrade ephem timezonefinder
 ## Example Output
 
 ### Window Mode
-Opens a window with a large clock display, progress bar, and today's sun times.
+
+The screenshot at the top is window mode: the current monk hour, a progress bar, and today's sunrise and sunset.
 
 ### Terminal Mode
+
+![Monk Clock in the terminal, same San Francisco morning](docs/monkclock-terminal.png)
+
 ```
    __  ___  ____    _  __   __ __
   /  |/  / / __ \  / |/ /  / //_/
@@ -323,9 +332,8 @@ This is a fun project, not a serious timekeeping system. Don't use it to schedul
 - **ephem**: Calculates sunrise and sunset times
 - **rich**: Colorful terminal display
 - **timezonefinder**: Converts your location to local time
-- **pillow**: Image processing (for some displays)
 - **art**: ASCII art title
-- **GTK4**: Graphics for window mode (pre-installed on most Linux systems)
+- **GTK 4** and Python's GObject bindings: window mode (often already installed; see Troubleshooting)
 
 ---
 
