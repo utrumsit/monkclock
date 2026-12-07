@@ -12,8 +12,14 @@ import datetime
 import sys
 import os
 
-# Add system site-packages for GTK
-sys.path.insert(0, '/usr/lib/python3/dist-packages')
+# GTK's gi module lives in the system packages. Append that path so a
+# virtualenv can still import it, without putting system copies of other
+# libraries (notably cffi) ahead of the venv. Inserting at the front makes
+# timezonefinder fail its cffi version check and the clock silently falls
+# back to UTC.
+_system_dist = "/usr/lib/python3/dist-packages"
+if _system_dist not in sys.path:
+    sys.path.append(_system_dist)
 
 import gi
 gi.require_version('Gtk', '4.0')
@@ -46,42 +52,48 @@ def load_config():
 
 
 def get_sun_times(lat, lon, date=None):
-    """Calculate sunrise and sunset times."""
+    """Calculate sunrise and sunset for the location's local calendar day."""
     import ephem
     import zoneinfo
-    
+
     if date is None:
-        date = datetime.datetime.now()
-    
+        date = datetime.datetime.now().astimezone()
+    elif date.tzinfo is None:
+        date = date.replace(tzinfo=datetime.datetime.now().astimezone().tzinfo)
+
+    try:
+        from timezonefinder import TimezoneFinder
+        tz_name = TimezoneFinder().timezone_at(lat=float(lat), lng=float(lon))
+        target_tz = zoneinfo.ZoneInfo(tz_name) if tz_name else datetime.timezone.utc
+    except Exception:
+        target_tz = datetime.timezone.utc
+
+    local_now = date.astimezone(target_tz)
+    today = local_now.date()
+
     obs = ephem.Observer()
     obs.lat = lat
     obs.lon = lon
     obs.horizon = '0'
-    
-    # Get timezone
-    try:
-        from timezonefinder import TimezoneFinder
-        tf = TimezoneFinder()
-        tz_name = tf.timezone_at(lat=float(lat), lng=float(lon))
-        if tz_name:
-            target_tz = zoneinfo.ZoneInfo(tz_name)
-        else:
-            target_tz = datetime.timezone.utc
-    except:
-        target_tz = datetime.timezone.utc
-    
-    # Find sunrise
-    obs.date = (date.replace(hour=12) - datetime.timedelta(days=1)).strftime("%Y/%m/%d 12:00:00")
+
+    # ephem takes UTC. Start at local noon yesterday so next_rising is
+    # sunrise on this location's calendar day.
+    start_local = datetime.datetime.combine(
+        today - datetime.timedelta(days=1),
+        datetime.time(12, 0),
+        tzinfo=target_tz,
+    )
+    obs.date = start_local.astimezone(datetime.timezone.utc).strftime("%Y/%m/%d %H:%M:%S")
+
     sr_raw = obs.next_rising(ephem.Sun(), start=obs.date)
     sr_utc = sr_raw.datetime().replace(tzinfo=datetime.timezone.utc)
     sunrise_local = sr_utc.astimezone(target_tz)
-    
-    # Find sunset
+
     obs.date = sr_raw
     ss_raw = obs.next_setting(ephem.Sun(), start=obs.date)
     ss_utc = ss_raw.datetime().replace(tzinfo=datetime.timezone.utc)
     sunset_local = ss_utc.astimezone(target_tz)
-    
+
     return sunrise_local, sunset_local
 
 
